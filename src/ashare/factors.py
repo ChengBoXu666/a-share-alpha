@@ -31,37 +31,32 @@ def mom(n: int, skip: int = 0) -> pl.Expr:
     - mom(5): 过去 5 日收益（A 股短期通常表现为【反转】）
     - mom(250, skip=20): 过去一年、但跳过最近一个月的收益（经典中期动量写法）
     """
-    # TODO
-    raise NotImplementedError
+    return pl.col("adj_close").shift(skip)/pl.col("adj_close").shift(n)-1
 
 
 # ============ 波动率 ============
 
 def vol(n: int) -> pl.Expr:
     """过去 n 日日收益率 ret 的标准差（样本标准差，ddof=1，Polars 默认就是）"""
-    # TODO
-    raise NotImplementedError
+    return pl.col("ret").rolling_std(window_size=n)
 
 
 def max_ret(n: int) -> pl.Expr:
     """过去 n 日里最大的单日收益（"彩票型"股票：最近有过暴涨的股票，未来往往跑输）"""
-    # TODO
-    raise NotImplementedError
+    return pl.col("ret").rolling_max(window_size=n)
 
 
 # ============ 流动性 / 换手 ============
 
 def turn_mean(n: int) -> pl.Expr:
     """过去 n 日平均换手率 turn"""
-    # TODO
-    raise NotImplementedError
+    return pl.col("turn").rolling_mean(window_size=n)
 
 
 def abn_turn(short: int, long: int) -> pl.Expr:
     """异常换手：近期平均换手 / 长期平均换手 = turn_mean(short) / turn_mean(long)
     （提示：可以直接调用上面写好的 turn_mean）"""
-    # TODO
-    raise NotImplementedError
+    return turn_mean(short)/turn_mean(long)
 
 
 def amihud(n: int) -> pl.Expr:
@@ -69,9 +64,8 @@ def amihud(n: int) -> pl.Expr:
     —— 每成交 1 元能把价格推动多少。越大越不流动。
     amount <= 0（停牌）时当日值为 null，不能除以 0
     """
-    # TODO
-    raise NotImplementedError
-
+    daily=pl.when(pl.col("amount")>0).then(pl.col("ret").abs()/pl.col("amount"))
+    return daily.rolling_mean(window_size=n)
 
 # ============ 量价关系 ============
 
@@ -79,16 +73,14 @@ def pv_corr(n: int) -> pl.Expr:
     """过去 n 日 adj_close 与 volume 的相关系数（价量同涨同跌 vs 背离）
     提示：pl.rolling_corr(表达式a, 表达式b, window_size=n)
     """
-    # TODO
-    raise NotImplementedError
+    return pl.rolling_corr(pl.col("adj_close"),pl.col("volume"),window_size=n)
 
 
 # ============ 规模 / 估值（截面因子：不需要回看窗口） ============
 
 def log_size() -> pl.Expr:
     """流通市值取自然对数 ln(float_mv)。取对数是因为市值跨度极大（几亿到几万亿）"""
-    # TODO
-    raise NotImplementedError
+    return pl.col("float_mv").log()
 
 
 def ep() -> pl.Expr:
@@ -96,34 +88,38 @@ def ep() -> pl.Expr:
     pe_ttm == 0 时为 null。注意：亏损公司 pe 为负，E/P 也为负 —— 这是合理的，保留
     （为什么用 1/PE 而不是 PE：PE 在盈利接近 0 时会趋于无穷、正负跳变，倒数是连续单调的）
     """
-    # TODO
-    raise NotImplementedError
+    return pl.when(pl.col("pe_ttm")!= 0).then(1/pl.col("pe_ttm"))
 
 
 def bp() -> pl.Expr:
     """账面市值比 B/P = 1 / pb_mrq，规则同 ep()"""
-    # TODO
-    raise NotImplementedError
+    return pl.when(pl.col("pb_mrq")!= 0).then(1/pl.col("pb_mrq"))
 
 
 # ============ 因子注册表 + 批量计算（这部分已写好） ============
 
+# 注册表：名字 → 生成表达式的函数（lambda）。
+# 用 lambda 包一层是为了"用到时才生成"：没写完的因子不会影响其他因子的测试。
+# 以后加新因子就在这里登记一行。
+FACTORS = {
+    "mom_5": lambda: mom(5),
+    "mom_20": lambda: mom(20),
+    "mom_12_1": lambda: mom(250, skip=20),
+    "vol_20": lambda: vol(20),
+    "max_ret_20": lambda: max_ret(20),
+    "turn_20": lambda: turn_mean(20),
+    "abn_turn_5_120": lambda: abn_turn(5, 120),
+    "amihud_20": lambda: amihud(20),
+    "pv_corr_20": lambda: pv_corr(20),
+    "log_size": lambda: log_size(),
+    "ep": lambda: ep(),
+    "bp": lambda: bp(),
+}
+
+
 def factor_exprs() -> dict[str, pl.Expr]:
-    """所有因子的名字 → 表达式。以后加新因子就在这里登记一行。"""
-    return {
-        "mom_5": mom(5),
-        "mom_20": mom(20),
-        "mom_12_1": mom(250, skip=20),
-        "vol_20": vol(20),
-        "max_ret_20": max_ret(20),
-        "turn_20": turn_mean(20),
-        "abn_turn_5_120": abn_turn(5, 120),
-        "amihud_20": amihud(20),
-        "pv_corr_20": pv_corr(20),
-        "log_size": log_size(),
-        "ep": ep(),
-        "bp": bp(),
-    }
+    """所有因子的名字 → 表达式"""
+    return {name: make() for name, make in FACTORS.items()}
 
 
 def compute_factors(panel: pl.DataFrame) -> pl.DataFrame:
@@ -146,7 +142,7 @@ def build_factors(panel_path: str | Path = "data/processed/panel.parquet",
     fac.write_parquet(out_path)
 
     # sanity check：在股票池内，每个因子的缺失比例和分布
-    names = list(factor_exprs().keys())
+    names = list(FACTORS.keys())
     uni = fac.filter(pl.col("in_universe"))
     print(f"因子表 {fac.height:,} 行；股票池内 {uni.height:,} 行")
     summary = pl.DataFrame({

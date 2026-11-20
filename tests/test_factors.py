@@ -2,12 +2,13 @@
 单个因子: uv run pytest -q tests/test_factors.py -k mom
 """
 import math
+import statistics
 
 import numpy as np
 import polars as pl
 import pytest
 
-from ashare.factors import (abn_turn, amihud, bp, compute_factors, ep, factor_exprs,
+from ashare.factors import (FACTORS, abn_turn, amihud, bp, compute_factors, ep,
                             log_size, max_ret, mom, pv_corr, turn_mean, vol)
 
 
@@ -37,7 +38,8 @@ def test_mom():
 
 
 def test_vol():
-    assert close(run(vol(3), ret=[0.01, 0.02, 0.03, 0.05]), [None, None, 0.01, 0.0152753])
+    expected_last = statistics.stdev([0.02, 0.03, 0.05])  # 样本标准差，精确值
+    assert close(run(vol(3), ret=[0.01, 0.02, 0.03, 0.05]), [None, None, 0.01, expected_last])
 
 
 def test_max_ret():
@@ -91,11 +93,11 @@ def _random_stock(n: int = 400, seed: int = 0) -> pl.DataFrame:
     })
 
 
-@pytest.mark.parametrize("name", list(factor_exprs().keys()))
+@pytest.mark.parametrize("name", list(FACTORS.keys()))
 def test_no_lookahead(name):
     """最重要的测试：篡改第 k 天以后的数据，第 k 天及以前的因子值必须完全不变。
     如果变了，说明这个因子偷看了未来。"""
-    expr = factor_exprs()[name]
+    expr = FACTORS[name]()
     k = 300
     df = _random_stock()
     tampered = df.with_columns(
