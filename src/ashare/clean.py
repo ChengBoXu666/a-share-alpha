@@ -31,7 +31,6 @@ def add_board(df: pl.DataFrame) -> pl.DataFrame:
         .when(is_gem).then(pl.lit("gem"))
         .otherwise(pl.lit("main"))
     )
-    raise NotImplementedError
 
 
 def add_status(df: pl.DataFrame) -> pl.DataFrame:
@@ -46,7 +45,6 @@ def add_status(df: pl.DataFrame) -> pl.DataFrame:
         float_mv=pl.when(pl.col("turn")>0).then(pl.col("close")*pl.col("volume")*100/pl.col("turn"))
     )
 
-    raise NotImplementedError
 
 
 def add_limit_flags(df: pl.DataFrame) -> pl.DataFrame:
@@ -73,7 +71,6 @@ def add_limit_flags(df: pl.DataFrame) -> pl.DataFrame:
         limit_up= ((pl.col("volume")>0)&(pl.col("close")>=pl.col("up_price")-1e-6)),
         limit_down= ((pl.col("volume")>0)&(pl.col("close")<=pl.col("down_price")+1e-6)),
     )
-    raise NotImplementedError
 
 
 def add_returns(df: pl.DataFrame) -> pl.DataFrame:
@@ -87,7 +84,6 @@ def add_returns(df: pl.DataFrame) -> pl.DataFrame:
     ).sort("code","date").with_columns(
         adj_close=(1+pl.col("ret")).cum_prod().over("code")
     )
-    raise NotImplementedError
 
 
 def add_list_days(df: pl.DataFrame, basic: pl.DataFrame) -> pl.DataFrame:
@@ -97,18 +93,15 @@ def add_list_days(df: pl.DataFrame, basic: pl.DataFrame) -> pl.DataFrame:
     return(df.join(basic,on="code",how="left")
            .with_columns(list_days=(pl.col("date")-pl.col("ipo_date")).dt.total_days())
     )
-    raise NotImplementedError
 
 
 def add_universe(df: pl.DataFrame, min_list_days: int = 180) -> pl.DataFrame:
     """新增列 in_universe (bool): 非 ST、非停牌、上市满 min_list_days 天
     —— 这就是"当天可以被我们选入组合的股票池"
     """
-    # TODO
     return df.with_columns(
         in_universe=(pl.col("is_st")==0)&(pl.col("is_suspended")==0)& (pl.col("list_days")>=min_list_days)
     )
-    raise NotImplementedError
 
 
 def build_panel(raw_dir: str | Path = "data/raw/daily",
